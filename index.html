@@ -1,0 +1,580 @@
+
+from http.server import HTTPServer, BaseHTTPRequestHandler
+import json
+from urllib.parse import urlparse
+
+devices = {
+    "Smart Light": True,
+    "Cooling Fan": False,
+    "Water Pump": True,
+    "Motor": False
+}
+
+users = {"admin": "1234"}
+
+sensors = {
+    "Temperature": "28 °C",
+    "Humidity": "65 %",
+    "Soil Moisture": "72 %",
+    "Light Intensity": "750 lx",
+    "Gas Detection": "Normal",
+    "Water Level": "80 %"
+}
+
+pages = [
+    "Home", "Login", "Register", "Dashboard",
+    "Device Management", "Sensor Monitoring",
+    "Temperature", "Humidity", "Soil Moisture",
+    "Light Monitoring", "Gas Detection", "Water Level",
+    "Motor Control", "Light Control", "Fan Control",
+    "Pump Control", "Live Monitoring", "Data Analytics",
+    "History", "Notifications", "Reports",
+    "User Management", "Settings", "About Project"
+]
+
+HTML = r"""
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IoT Smart Management System</title>
+
+<style>
+*{box-sizing:border-box;margin:0;padding:0;font-family:Arial}
+body{background:#f1f5f9;color:#1e293b}
+.sidebar{
+ position:fixed;width:245px;height:100vh;
+ background:#101c32;color:white;padding:22px;
+ overflow-y:auto
+}
+.sidebar h2{color:#38bdf8;margin-bottom:25px}
+.sidebar a{
+ display:block;padding:11px;margin:4px 0;
+ color:#cbd5e1;text-decoration:none;border-radius:7px;
+ cursor:pointer;font-size:14px
+}
+.sidebar a:hover,.sidebar a.active{
+ background:#263b59;color:white
+}
+.main{margin-left:245px;padding:25px}
+.topbar{
+ background:white;padding:18px 22px;border-radius:12px;
+ display:flex;justify-content:space-between;
+ align-items:center;margin-bottom:25px;
+ box-shadow:0 2px 8px #00000008
+}
+.status{color:#16a34a;font-weight:bold}
+h1{font-size:25px;margin-bottom:8px}
+.subtitle{color:#64748b;margin-bottom:22px}
+.grid{
+ display:grid;grid-template-columns:repeat(3,1fr);
+ gap:18px;margin-bottom:22px
+}
+.card,.panel{
+ background:white;padding:22px;border-radius:12px;
+ box-shadow:0 3px 12px #00000009;margin-bottom:18px
+}
+.card h3{font-size:14px;color:#64748b}
+.card h2{font-size:29px;margin:13px 0;color:#0f172a}
+.green{color:#16a34a}
+.blue{color:#0284c7}
+.red{color:#dc2626}
+button{
+ border:none;padding:10px 18px;border-radius:7px;
+ background:#0284c7;color:white;cursor:pointer;
+ margin:5px 3px
+}
+button:hover{opacity:.85}
+button.off{background:#64748b}
+input,select,textarea{
+ width:100%;padding:12px;margin:9px 0;
+ border:1px solid #cbd5e1;border-radius:7px
+}
+table{width:100%;border-collapse:collapse}
+td,th{padding:13px;text-align:left;border-bottom:1px solid #e2e8f0}
+th{color:#64748b}
+.device{
+ display:flex;justify-content:space-between;
+ align-items:center;padding:15px 0;
+ border-bottom:1px solid #e2e8f0
+}
+.progress{
+ height:10px;background:#e2e8f0;border-radius:10px;
+ overflow:hidden;margin:12px 0
+}
+.progress div{height:100%;background:#0ea5e9}
+canvas{width:100%;height:220px}
+.footer{text-align:center;color:#64748b;padding:25px}
+@media(max-width:850px){
+ .sidebar{width:100%;height:auto;position:relative}
+ .sidebar a{display:inline-block}
+ .main{margin:0;padding:15px}
+ .grid{grid-template-columns:repeat(2,1fr)}
+}
+@media(max-width:500px){
+ .grid{grid-template-columns:1fr}
+ .topbar{flex-wrap:wrap;gap:10px}
+ table{font-size:12px}
+}
+</style>
+</head>
+
+<body>
+
+<div class="sidebar">
+<h2>⚡ IoT SYSTEM</h2>
+<div id="menu"></div>
+</div>
+
+<div class="main">
+<div class="topbar">
+<strong>IoT Smart Management System</strong>
+<span class="status">● System Online</span>
+</div>
+
+<div id="content"></div>
+
+<div class="footer">
+IoT Smart Management System | Final Year Project
+</div>
+</div>
+
+<script>
+const pages = [
+"Home","Login","Register","Dashboard",
+"Device Management","Sensor Monitoring",
+"Temperature","Humidity","Soil Moisture",
+"Light Monitoring","Gas Detection","Water Level",
+"Motor Control","Light Control","Fan Control",
+"Pump Control","Live Monitoring","Data Analytics",
+"History","Notifications","Reports",
+"User Management","Settings","About Project"
+];
+
+let sensorData = {
+ Temperature:"28 °C",
+ Humidity:"65 %",
+ "Soil Moisture":"72 %",
+ "Light Intensity":"750 lx",
+ "Gas Detection":"Normal",
+ "Water Level":"80 %"
+};
+
+let devices = {
+ "Smart Light":true,
+ "Cooling Fan":false,
+ "Water Pump":true,
+ "Motor":false
+};
+
+let history = [];
+
+const menu=document.getElementById("menu");
+const content=document.getElementById("content");
+
+pages.forEach((p,i)=>{
+ let a=document.createElement("a");
+ a.textContent=(i+1)+". "+p;
+ a.onclick=()=>showPage(p);
+ a.id="link"+i;
+ menu.appendChild(a);
+});
+
+function card(title,value,icon){
+ return `<div class="card">
+ <h3>${icon} ${title}</h3>
+ <h2>${value}</h2>
+ <span class="green">● Active Monitoring</span>
+ </div>`;
+}
+
+function deviceControl(name){
+ let state=devices[name];
+ return `<div class="device">
+ <strong>${name}</strong>
+ <button class="${state?'':'off'}"
+ onclick="toggleDevice('${name}')">
+ ${state?'ON':'OFF'}
+ </button></div>`;
+}
+
+function table(rows){
+ return `<div class="panel"><table>
+ <tr><th>Sensor</th><th>Value</th><th>Status</th></tr>
+ ${rows.map(r=>`<tr><td>${r[0]}</td>
+ <td>${r[1]}</td><td class="green">${r[2]}</td></tr>`).join("")}
+ </table></div>`;
+}
+
+function sensorRows(){
+ return Object.entries(sensorData).map(
+ ([name,value])=>[name,value,"Normal"]
+ );
+}
+
+function showPage(page){
+ window.currentPage=page;
+ document.querySelectorAll(".sidebar a").forEach(a=>a.classList.remove("active"));
+ let index=pages.indexOf(page);
+ if(index>=0)document.getElementById("link"+index).classList.add("active");
+
+ let html=`<h1>${page}</h1>
+ <p class="subtitle">IoT Smart Management System / ${page}</p>`;
+
+ switch(page){
+
+ case "Home":
+ html+=`
+ <div class="panel">
+ <h2>Welcome to IoT Smart Management System</h2>
+ <p>Monitor, control and manage your smart devices
+ using Internet of Things technology.</p><br>
+ <button onclick="showPage('Dashboard')">Go to Dashboard</button>
+ </div>
+ <div class="grid">
+ ${card("Total Sensors","6","📡")}
+ ${card("Connected Devices","4","🔌")}
+ ${card("System Status","Online","🌐")}
+ </div>`;
+ break;
+
+ case "Login":
+ html+=`<div class="panel">
+ <h2>User Login</h2>
+ <input id="username" placeholder="Username">
+ <input id="password" type="password" placeholder="Password">
+ <button onclick="login()">Login</button>
+ <p id="message"></p>
+ <p>Demo login: admin / 1234</p>
+ </div>`;
+ break;
+
+ case "Register":
+ html+=`<div class="panel">
+ <h2>Create Account</h2>
+ <input id="newuser" placeholder="Username">
+ <input id="newpass" type="password" placeholder="Password">
+ <button onclick="register()">Register</button>
+ <p id="message"></p>
+ </div>`;
+ break;
+
+ case "Dashboard":
+ html+=`<div class="grid">
+ ${card("Temperature",sensorData.Temperature,"🌡")}
+ ${card("Humidity",sensorData.Humidity,"💧")}
+ ${card("Soil Moisture",sensorData["Soil Moisture"],"🌱")}
+ ${card("Light Intensity",sensorData["Light Intensity"],"☀️")}
+ ${card("Gas Detection",sensorData["Gas Detection"],"📡")}
+ ${card("Water Level",sensorData["Water Level"],"🚰")}
+ </div>
+ <div class="panel"><h2>Device Status</h2>
+ ${Object.keys(devices).map(deviceControl).join("")}
+ </div>`;
+ break;
+
+ case "Device Management":
+ html+=`<div class="panel"><h2>All Devices</h2>
+ ${Object.keys(devices).map(deviceControl).join("")}
+ </div>`;
+ break;
+
+ case "Sensor Monitoring":
+ case "Live Monitoring":
+ html+=`<div class="grid">
+ ${Object.entries(sensorData).map(([k,v])=>card(k,v,"📊")).join("")}
+ </div><div class="panel">
+ <h2>Live Sensor Data</h2>
+ <p>Data refreshes automatically from the demo API.</p>
+ <button onclick="refreshData()">Refresh Data</button>
+ </div>`;
+ break;
+
+ case "Temperature":
+ case "Humidity":
+ case "Soil Moisture":
+ case "Light Monitoring":
+ case "Gas Detection":
+ case "Water Level":
+ let key={
+ "Temperature":"Temperature",
+ "Humidity":"Humidity",
+ "Soil Moisture":"Soil Moisture",
+ "Light Monitoring":"Light Intensity",
+ "Gas Detection":"Gas Detection",
+ "Water Level":"Water Level"
+ }[page];
+ html+=`<div class="grid">
+ ${card(key,sensorData[key],"📡")}
+ </div><div class="panel">
+ <h2>${key} Monitoring</h2>
+ <p>Current Sensor Value: <strong>${sensorData[key]}</strong></p>
+ <p>Sensor status: <span class="green">Normal</span></p>
+ </div>`;
+ break;
+
+ case "Motor Control":
+ case "Light Control":
+ case "Fan Control":
+ case "Pump Control":
+ let device={
+ "Motor Control":"Motor",
+ "Light Control":"Smart Light",
+ "Fan Control":"Cooling Fan",
+ "Pump Control":"Water Pump"
+ }[page];
+ html+=`<div class="panel">
+ <h2>${device} Control</h2>
+ <p>Current Status:
+ <strong>${devices[device]?"ON":"OFF"}</strong></p>
+ ${deviceControl(device)}
+ </div>`;
+ break;
+
+ case "Data Analytics":
+ html+=`<div class="panel">
+ <h2>Sensor Analytics</h2>
+ <canvas id="chart" width="700" height="220"></canvas>
+ <p>Illustrative sample chart. Not actual sensor history.</p>
+ </div>`;
+ break;
+
+ case "History":
+ html+=`<div class="panel"><h2>Sensor History</h2>
+ ${table(history.length?history:sensorRows())}
+ </div>`;
+ break;
+
+ case "Notifications":
+ html+=`<div class="panel">
+ <h2>Notifications</h2>
+ <p>🟢 System is online</p><br>
+ <p>🟢 Sensors connected</p><br>
+ <p>🟡 Check offline devices</p>
+ </div>`;
+ break;
+
+ case "Reports":
+ html+=`<div class="panel">
+ <h2>Generate Report</h2>
+ <p>Download current sample sensor readings.</p>
+ <button onclick="downloadReport()">Download CSV Report</button>
+ </div>`;
+ break;
+
+ case "User Management":
+ html+=`<div class="panel">
+ <h2>User Management</h2>
+ <p>Admin User: admin</p>
+ <p>Role: Administrator</p>
+ </div>`;
+ break;
+
+ case "Settings":
+ html+=`<div class="panel">
+ <h2>System Settings</h2>
+ <label>System Name</label>
+ <input value="IoT Smart Management System">
+ <label>Refresh Interval (seconds)</label>
+ <input type="number" value="5">
+ <button onclick="alert('Demo settings saved')">Save Settings</button>
+ </div>`;
+ break;
+
+ case "About Project":
+ html+=`<div class="panel">
+ <h2>About IoT Project</h2>
+ <p><b>Project Title:</b> IoT Smart Management System</p><br>
+ <p><b>Frontend:</b> HTML, CSS, JavaScript</p><br>
+ <p><b>Backend:</b> Python</p><br>
+ <p><b>Technology:</b> Internet of Things</p><br>
+ <p><b>Purpose:</b> Monitor sensors and control devices
+ through a web-based dashboard.</p>
+ </div>`;
+ break;
+ }
+
+ content.innerHTML=html;
+
+ if(page==="Data Analytics")drawChart();
+}
+
+function toggleDevice(name){
+ devices[name]=!devices[name];
+ fetch("/api/device",{
+ method:"POST",
+ headers:{"Content-Type":"application/json"},
+ body:JSON.stringify({name:name,state:devices[name]})
+ });
+ showPage(window.currentPage);
+}
+
+function refreshData(){
+ fetch("/api/state")
+ .then(r=>r.json())
+ .then(data=>{
+ sensorData=data.sensors;
+ devices=data.devices;
+ history=Object.entries(sensorData).map(
+ ([k,v])=>[k,v,"Normal"]
+ );
+ showPage(window.currentPage);
+ });
+}
+
+function login(){
+ let data={
+ username:document.getElementById("username").value,
+ password:document.getElementById("password").value
+ };
+ fetch("/api/login",{
+ method:"POST",
+ headers:{"Content-Type":"application/json"},
+ body:JSON.stringify(data)
+ }).then(r=>r.json()).then(d=>{
+ document.getElementById("message").textContent=d.message;
+ if(d.success)showPage("Dashboard");
+ });
+}
+
+function register(){
+ let data={
+ username:document.getElementById("newuser").value,
+ password:document.getElementById("newpass").value
+ };
+ fetch("/api/register",{
+ method:"POST",
+ headers:{"Content-Type":"application/json"},
+ body:JSON.stringify(data)
+ }).then(r=>r.json()).then(d=>{
+ document.getElementById("message").textContent=d.message;
+ });
+}
+
+function downloadReport(){
+ let csv="Sensor,Value,Status\n"+
+ Object.entries(sensorData).map(
+ ([k,v])=>`${k},${v},Normal`
+ ).join("\n");
+ let blob=new Blob([csv],{type:"text/csv"});
+ let url=URL.createObjectURL(blob);
+ let a=document.createElement("a");
+ a.href=url;a.download="iot-report.csv";a.click();
+ URL.revokeObjectURL(url);
+}
+
+function drawChart(){
+ let c=document.getElementById("chart");
+ let ctx=c.getContext("2d");
+ let vals=[28,65,72,75,80,55];
+ ctx.clearRect(0,0,c.width,c.height);
+ ctx.strokeStyle="#0284c7";
+ ctx.lineWidth=3;
+ ctx.beginPath();
+ vals.forEach((v,i)=>{
+ let x=35+i*125;
+ let y=190-v*1.7;
+ if(i===0)ctx.moveTo(x,y);
+ else ctx.lineTo(x,y);
+ });
+ ctx.stroke();
+ ctx.fillStyle="#0284c7";
+ vals.forEach((v,i)=>{
+ ctx.beginPath();
+ ctx.arc(35+i*125,190-v*1.7,5,0,Math.PI*2);
+ ctx.fill();
+ });
+}
+
+showPage("Dashboard");
+refreshData();
+setInterval(refreshData,5000);
+</script>
+</body>
+</html>
+"""
+
+class IoTServer(BaseHTTPRequestHandler):
+
+    def send_json(self, data, status=200):
+        body = json.dumps(data).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        path = urlparse(self.path).path
+
+        if path == "/":
+            body = HTML.encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(body)
+
+        elif path == "/api/state":
+            self.send_json({
+                "sensors": sensors,
+                "devices": devices
+            })
+
+        else:
+            self.send_json({"error": "Not found"}, 404)
+
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length", 0))
+        data = json.loads(self.rfile.read(length) or b"{}")
+        path = urlparse(self.path).path
+
+        if path == "/api/device":
+            name = data.get("name")
+            if name not in devices:
+                return self.send_json({"success": False}, 400)
+
+            devices[name] = bool(data.get("state"))
+            self.send_json({"success": True, "devices": devices})
+
+        elif path == "/api/login":
+            username = data.get("username")
+            password = data.get("password")
+            success = users.get(username) == password
+
+            self.send_json({
+                "success": success,
+                "message": "Login successful" if success
+                           else "Invalid username or password"
+            })
+
+        elif path == "/api/register":
+            username = data.get("username", "").strip()
+            password = data.get("password", "")
+
+            if not username or not password:
+                return self.send_json({
+                    "success": False,
+                    "message": "Enter username and password"
+                })
+
+            if username in users:
+                return self.send_json({
+                    "success": False,
+                    "message": "Username already exists"
+                })
+
+            users[username] = password
+            self.send_json({
+                "success": True,
+                "message": "Registration successful"
+            })
+
+        else:
+            self.send_json({"error": "Not found"}, 404)
+
+
+print("IoT Smart Management System Started")
+print("Open http://localhost:8000 in your browser")
+
+HTTPServer(("0.0.0.0", 8000), IoTServer).serve_forever()
